@@ -44,8 +44,12 @@ async function publish({ pages = [], allPages = false, log = console.log } = {})
     const r = (top && top.responsive) || {};
     const src = top && (r['1280'] || r['1024'] || top.original);
     if (src && src.startsWith(CDN + '/')) {
+        // CopySource はヘッダーで送るので、日本語などのキーは区切りごとに URL エンコードする
+        let key = src.slice(CDN.length + 1);
+        try { key = decodeURIComponent(key); } catch (e) { /* もともと生のキー */ }
+        const copySource = `${BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
         await s3.copyObject({
-            Bucket: BUCKET, Key: 'og/latest.jpg', CopySource: `${BUCKET}/${src.slice(CDN.length + 1)}`,
+            Bucket: BUCKET, Key: 'og/latest.jpg', CopySource: copySource,
             MetadataDirective: 'REPLACE', ContentType: 'image/jpeg', CacheControl: 'max-age=300',
         }).promise();
     }
