@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const AWS = require('aws-sdk');
 const sharp = require('sharp');
+const heicConvert = require('heic-convert');
 
 const ROOT = path.join(__dirname, '..');
 const ARTWORKS = path.join(ROOT, 'docs/data/artworks.json');
@@ -40,7 +41,10 @@ async function main() {
     const base = m[1];
     const tag = '_r' + new Date().toISOString().replace(/\D/g, '').slice(0, 14);
     // 向きは EXIF に合わせて起こしてから作る（サイトの他の画像と同じく、画素の向きで見せる）
-    const buf = await sharp(fs.readFileSync(file)).rotate().jpeg({ quality: config.image.jpegQuality }).toBuffer();
+    let src = fs.readFileSync(file);
+    // sharp は HEIC を読めないので、upload.js と同じく先に JPEG にする
+    if (/\.hei[cf]$/i.test(file)) src = Buffer.from(await heicConvert({ buffer: src, format: 'JPEG', quality: 0.95 }));
+    const buf = await sharp(src).rotate().jpeg({ quality: config.image.jpegQuality }).toBuffer();
     const img = sharp(buf);
     const meta = await img.metadata();
     const { data: px } = await sharp(buf).resize(1, 1).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -71,7 +75,7 @@ async function main() {
         original: `${CDN}/${k.original}`, thumbnail: `${CDN}/${k.thumbnail}`, webp: `${CDN}/${k.webp}`, responsive,
         dimensions: { width: meta.width, height: meta.height },
         color: '#' + [...px].map(v => v.toString(16).padStart(2, '0')).join(''),
-        fileSize: buf.length, replaced: new Date().toISOString().slice(0, 10), replacedFrom,
+        fileSize: buf.length, replaced: new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }), replacedFrom,
     });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     fs.copyFileSync(ARTWORKS, path.join(ROOT, `docs/data/artworks.before-replace-${stamp}.json`));
