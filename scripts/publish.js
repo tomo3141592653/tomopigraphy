@@ -6,10 +6,15 @@
 //   node scripts/publish.js --pages ID ...  # 加えて、その写真のページ p/<id>.html を置く
 //   node scripts/publish.js --all-pages     # 加えて、全写真のページを置き直す
 //
+// トップの写真が変わったときだけ、docs/index.html の og:image / twitter:image の ?v= を書き替えて push する
+// （X はカードの画像を URL ごとに使い回すので、URL が同じままだと前の写真が出続ける）。
+//
 // 履歴はバケットのバージョニングで残る（古い目録に戻すときは S3 の以前のバージョンから）。
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const AWS = require('aws-sdk');
 const { pageHtml } = require('./photo-pages');
 
@@ -30,6 +35,32 @@ const s3 = new AWS.S3({ region: config.s3.region });
 const put = (Key, Body, ContentType, CacheControl) =>
     s3.putObject({ Bucket: BUCKET, Key, Body: zlib.gzipSync(Body, { level: 9 }), ContentEncoding: 'gzip',
                    ContentType, CacheControl }).promise();
+
+function withCardImage(html, url) {
+    const tags = `<meta property="og:image" content="${url}">\n<meta name="twitter:image" content="${url}">`;
+    return html.replace(/<meta property="og:image" content="[^"]*">(\n<meta name="twitter:image" content="[^"]*">)?/, tags);
+}
+
+// カードの画像の URL に、トップの写真ごとに変わる ?v= を付けて公開する。失敗しても写真の公開は済んでいるので止めない
+function bumpCard(src, log) {
+    const file = path.join(ROOT, 'docs/index.html');
+    const v = crypto.createHash('sha1').update(src).digest('hex').slice(0, 10);
+    const before = fs.readFileSync(file, 'utf8');
+    const after = withCardImage(before, `${CDN}/og/latest.jpg?v=${v}`);
+    const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+        if (after !== before) {
+            fs.writeFileSync(file, after);
+            git('commit', '-m', 'トップのカード画像を最新の写真に', '--only', '--', 'docs/index.html');
+        }
+        if (git('log', '--oneline', '@{u}..HEAD', '--', 'docs/index.html').trim()) {   // 前回 push できなかった分も出す
+            git('push');
+            log('✅ X などに出る画像を最新の写真にした');
+        }
+    } catch (e) {
+        log(`⚠️ X などに出る画像の更新を push できなかった: ${(e.stderr || e.message).toString().trim()}`);
+    }
+}
 
 async function publish({ pages = [], allPages = false, log = console.log } = {}) {
     const body = fs.readFileSync(ARTWORKS, 'utf8');
@@ -52,6 +83,7 @@ async function publish({ pages = [], allPages = false, log = console.log } = {})
             Bucket: BUCKET, Key: 'og/latest.jpg', CopySource: copySource,
             MetadataDirective: 'REPLACE', ContentType: 'image/jpeg', CacheControl: 'max-age=300',
         }).promise();
+        bumpCard(src, log);
     }
 
     const want = allPages ? arts : arts.filter(a => pages.includes(a.id));
@@ -61,7 +93,7 @@ async function publish({ pages = [], allPages = false, log = console.log } = {})
     if (want.length) log(`✅ 写真のページを ${want.length} 枚ぶん S3 に置いた`);
 }
 
-module.exports = { publish, CDN };
+module.exports = { publish, withCardImage, CDN };
 
 if (require.main === module) {
     const args = process.argv.slice(2);
