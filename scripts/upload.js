@@ -77,7 +77,9 @@ class ArtworkUploader {
             let imageBuffer = fs.readFileSync(imagePath);
 
             // Convert HEIC/HEIF to JPEG
-            if (ext.toLowerCase() === '.heic' || ext.toLowerCase() === '.heif') {
+            // 名前が .HEIC でも中身が JPEG のファイルがある(iPhone の書き出し)。それは変換せずそのまま使う
+            const isJpegData = imageBuffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+            if (!isJpegData && (ext.toLowerCase() === '.heic' || ext.toLowerCase() === '.heif')) {
                 console.log(`🔄 HEIC/HEIFをJPEGに変換中...`);
                 imageBuffer = await heicConvert({
                     buffer: imageBuffer,

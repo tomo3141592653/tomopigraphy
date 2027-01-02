@@ -42,8 +42,9 @@ async function main() {
     const tag = '_r' + new Date().toISOString().replace(/\D/g, '').slice(0, 14);
     // 向きは EXIF に合わせて起こしてから作る（サイトの他の画像と同じく、画素の向きで見せる）
     let src = fs.readFileSync(file);
-    // sharp は HEIC を読めないので、upload.js と同じく先に JPEG にする
-    if (/\.hei[cf]$/i.test(file)) src = Buffer.from(await heicConvert({ buffer: src, format: 'JPEG', quality: 0.95 }));
+    // sharp は HEIC を読めないので、upload.js と同じく先に JPEG にする（名前が .HEIC で中身が JPEG のものはそのまま）
+    const isJpegData = src.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+    if (!isJpegData && /\.hei[cf]$/i.test(file)) src = Buffer.from(await heicConvert({ buffer: src, format: 'JPEG', quality: 0.95 }));
     const buf = await sharp(src).rotate().jpeg({ quality: config.image.jpegQuality }).toBuffer();
     const img = sharp(buf);
     const meta = await img.metadata();
